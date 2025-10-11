@@ -43,24 +43,6 @@ lesson-7/
 3. **kubectl** встановлений
 4. **helm** встановлений
 
-## Виправлення проблеми з ArgoCD Redis
-
-Під час розгортання ArgoCD виникла проблема з секретом Redis. Чарт очікував секрет навіть при вимкненій аутентифікації. Вирішено шляхом зміни конфігурації в `argocd/main.tf`:
-
-```yaml
-# Було:
-redis:
-  authSecret:
-    enabled: false
-
-# Стало:
-redis:
-  authSecret:
-    enabled: true
-```
-
-Тепер Helm-реліз ArgoCD має статус `deployed` замість `failed`.
-
 ## S3 Backend
 
 Вся інфраструктура використовує S3 backend для збереження стану Terraform:
