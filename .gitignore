@@ -5,3 +5,16 @@
 *.tfstate.backup
 *.tfplan
 *.tfplan.json
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Logs
+*.log
