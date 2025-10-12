@@ -3,96 +3,46 @@ kind: Application
 metadata:
   name: mlflow
   namespace: infra-tools
-  finalizers:
-    - resources-finalizer.argocd.argoproj.io
 spec:
   project: default
   source:
     repoURL: https://community-charts.github.io/helm-charts
     chart: mlflow
-    targetRevision: "1.7.1"
+    targetRevision: 1.6.2
     helm:
-      values: |
-        # MLflow конфігурація з MinIO та PostgreSQL
-        replicaCount: 1
-        
-        image:
-          repository: burakince/mlflow
-          tag: "latest"
-        
-        # Ресурси
-        resources:
-          requests:
-            cpu: 300m
-            memory: 512Mi
-          limits:
-            cpu: 500m
-            memory: 1Gi
-        
-        # Налаштування сервісу
+      releaseName: mlflow
+      valuesObject:
         service:
           type: ClusterIP
-          port: 80
-        
-        # Налаштування здоров'я
-        livenessProbe:
-          httpGet:
-            path: /health
-            port: 5000
-          initialDelaySeconds: 15
-          periodSeconds: 15
-          timeoutSeconds: 5
-          failureThreshold: 3
-        
-        readinessProbe:
-          httpGet:
-            path: /health
-            port: 5000
-          initialDelaySeconds: 5
-          periodSeconds: 5
-          timeoutSeconds: 3
-          failureThreshold: 3
-        
-        # Налаштування MLflow
-        mlflow:
-          # Backend store (PostgreSQL)
-          backendStore:
-            type: postgresql
-            host: postgres
-            port: 5432
-            database: mlflow
-            username: postgres
-            password: mlflow123
-          
-          # Artifact store (MinIO)
-          artifactStore:
-            type: s3
-            bucket: mlflow-artifacts
-            endpoint: http://minio:9000
-            accessKey: minioadmin
-            secretKey: minioadmin123
-            insecure: true
-        
-        # Environment variables
-        env:
-          - name: MLFLOW_BACKEND_STORE_URI
-            value: "postgresql://postgres:mlflow123@postgres:5432/mlflow"
-          - name: MLFLOW_DEFAULT_ARTIFACT_ROOT
-            value: "s3://mlflow-artifacts"
-          - name: AWS_ACCESS_KEY_ID
-            value: "minioadmin"
-          - name: AWS_SECRET_ACCESS_KEY
-            value: "minioadmin123"
-          - name: MLFLOW_S3_ENDPOINT_URL
-            value: "http://minio:9000"
-          - name: MLFLOW_S3_IGNORE_TLS
-            value: "true"
+          port: 5000
+
+        auth:
+          enabled: false
+
+        postgresql:
+          enabled: false
+
+        extraEnvVars:
+          AWS_ACCESS_KEY_ID: "minio"
+          AWS_SECRET_ACCESS_KEY: "minio123"
+          MLFLOW_S3_ENDPOINT_URL: "http://minio.application.svc.cluster.local:9000"
+          MLFLOW_BACKEND_STORE_URI: "postgresql://mlflow:mlflowpass@mlflow-postgres-postgresql.application.svc.cluster.local:5432/mlflow"
+          MLFLOW_ARTIFACT_ROOT: "s3://mlflow-artifacts"
+
+        extraArgs:
+          backend-store-uri: "$(MLFLOW_BACKEND_STORE_URI)"
+          default-artifact-root: "$(MLFLOW_ARTIFACT_ROOT)"
+          host: "0.0.0.0"
+          port: "5000"
+
   destination:
-    server: https://kubernetes.default.svc
     namespace: application
+    server: https://kubernetes.default.svc
+
   syncPolicy:
     automated:
       prune: true
       selfHeal: true
     syncOptions:
-      - CreateNamespace=true
+      - ServerSideApply=true
+      - SkipDryRunOnMissingResource=true

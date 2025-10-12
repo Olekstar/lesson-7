@@ -1,14 +1,16 @@
-# MLOps Experiments - MLflow + Prometheus + Grafana
+# MLOps Experiments з MLflow та Prometheus
 
-Цей проєкт демонструє повний цикл MLOps з трекінгом експериментів через MLflow, моніторингом через Prometheus PushGateway та візуалізацією в Grafana.
+Цей проєкт демонструє повний цикл MLOps з використанням MLflow для трекінгу експериментів та Prometheus PushGateway для моніторингу метрик.
 
-## 🎯 Мета проєкту
+## 🏗️ Архітектура
 
-- Провести трекінг ML-експериментів через MLflow
-- Логувати параметри, метрики, артефакти
-- Автоматично вибрати кращу модель
-- Вивести ключові метрики експерименту в Grafana через PushGateway
-- Розгорнути всі сервіси декларативно через ArgoCD
+Проєкт включає наступні компоненти:
+
+- **MLflow Tracking Server** - для логування експериментів, параметрів та метрик
+- **PostgreSQL** - база даних для зберігання метаданих експериментів
+- **MinIO** - S3-сумісне сховище для артефактів (моделей)
+- **Prometheus PushGateway** - для збору метрик з експериментів
+- **Grafana** - для візуалізації метрик
 
 ## 📁 Структура проєкту
 
@@ -17,297 +19,284 @@ mlops-experiments/
 ├── argocd/
 │   └── applications/
 │       ├── mlflow.yaml          # MLflow Tracking Server
-│       ├── minio.yaml           # MinIO для артефактів
-│       ├── postgres.yaml        # PostgreSQL для метаданих
+│       ├── minio.yaml           # MinIO S3-сховище
+│       ├── postgres.yaml        # PostgreSQL база даних
 │       └── pushgateway.yaml     # Prometheus PushGateway
 ├── experiments/
-│   ├── train_and_push.py        # Скрипт експериментів
+│   ├── train_and_push.py        # Скрипт для проведення експериментів
 │   └── requirements.txt         # Python залежності
-├── best_model/                  # Найкраща модель (створюється автоматично)
-│   ├── best_model.pkl
-│   └── metadata.json
-└── README.md
+├── best_model/                  # Найкраща модель (створюється після запуску)
+└── README.md                    # Цей файл
 ```
 
-## 🚀 Швидкий старт
+## 🚀 Розгортання інфраструктури
 
-### 1. Розгортання інфраструктури через ArgoCD
+### 1. Розгортання через ArgoCD
 
-#### Передумови
-- EKS кластер розгорнутий
-- ArgoCD встановлений та налаштований
-- kubectl налаштований для роботи з кластером
-
-#### Розгортання сервісів
+Всі сервіси розгортаються декларативно через ArgoCD Applications:
 
 ```bash
-# Клонування репозиторію
-git clone <your-repo-url>
-cd mlops-experiments
+# Перевірте, що ArgoCD доступний
+kubectl get applications -n infra-tools
 
-# Застосування ArgoCD додатків
-kubectl apply -f argocd/applications/minio.yaml
-kubectl apply -f argocd/applications/postgres.yaml
-kubectl apply -f argocd/applications/mlflow.yaml
-kubectl apply -f argocd/applications/pushgateway.yaml
+# Якщо потрібно, створіть Applications вручну
+kubectl apply -f argocd/applications/
 ```
 
-### 2. Перевірка розгортання
+### 2. Перевірка статусу розгортання
 
 ```bash
-# Перевірка подів
+# Перевірте статус подів
 kubectl get pods -n application
 kubectl get pods -n monitoring
 
-# Перевірка сервісів
+# Перевірте сервіси
 kubectl get svc -n application
 kubectl get svc -n monitoring
-
-# Перевірка ArgoCD додатків
-kubectl get applications -n infra-tools
 ```
 
-### 3. Налаштування доступу
+## 🔧 Налаштування локального середовища
 
-#### MLflow UI
+### 1. Створення віртуального середовища
+
 ```bash
-# Port-forward для MLflow
-kubectl port-forward svc/mlflow -n application 5000:80
-
-# Відкрити в браузері: http://localhost:5000
+cd experiments/
+python3 -m venv venv
+source venv/bin/activate  # Linux/macOS
+# або
+venv\Scripts\activate     # Windows
 ```
 
-#### Prometheus PushGateway
-```bash
-# Port-forward для PushGateway
-kubectl port-forward svc/prometheus-pushgateway -n monitoring 9091:9091
+### 2. Встановлення залежностей
 
-# Відкрити в браузері: http://localhost:9091
+```bash
+pip install -r requirements.txt
 ```
 
-#### Grafana (якщо встановлена)
-```bash
-# Port-forward для Grafana
-kubectl port-forward svc/grafana -n monitoring 3000:80
+### 3. Створення .env файлу
 
-# Відкрити в браузері: http://localhost:3000
+Створіть файл `.env` в директорії `experiments/`:
+
+```env
+MLFLOW_TRACKING_URI=http://localhost:5000
+AWS_ACCESS_KEY_ID=minio
+AWS_SECRET_ACCESS_KEY=minio123
+MLFLOW_S3_ENDPOINT_URL=http://localhost:9000
+MLFLOW_BACKEND_STORE_URI=postgresql://mlflow:mlflowpass@mlflow-postgres-postgresql.application.svc.cluster.local:5432/mlflow
+```
+
+## 🌐 Налаштування port-forward
+
+Для доступу до сервісів у кластері налаштуйте port-forward:
+
+```bash
+# MLflow UI
+kubectl port-forward svc/mlflow 5000:5000 -n application
+
+# MinIO (опціонально, для перевірки)
+kubectl port-forward svc/minio 9000:9000 -n application
+
+# PushGateway
+kubectl port-forward svc/pushgateway 9091:9091 -n monitoring
+
+# PostgreSQL (опціонально, для перевірки)
+kubectl port-forward svc/mlflow-postgres-postgresql 5432:5432 -n application
 ```
 
 ## 🧪 Запуск експериментів
 
-### Встановлення залежностей
+### 1. Запуск скрипту
 
 ```bash
-cd experiments
-pip install -r requirements.txt
-```
-
-### Запуск скрипта експериментів
-
-```bash
-# Встановлення змінних середовища
-export MLFLOW_TRACKING_URI="http://localhost:5000"
-export PUSHGATEWAY_URL="http://localhost:9091"
-
-# Запуск експериментів
+cd experiments/
 python train_and_push.py
 ```
 
-### Що робить скрипт
+### 2. Що робить скрипт
 
-1. **Завантажує датасет Iris** - класичний датасет для класифікації
-2. **Проводить 5 експериментів** з різними параметрами:
-   - learning_rate: 0.01, 0.05, 0.1, 0.15, 0.2
-   - epochs: 50, 100, 150, 200, 250
-   - n_estimators: 10, 20, 30, 40, 50
-   - max_depth: 3, 5, 7, 10, 15
+Скрипт `train_and_push.py` виконує наступні дії:
 
+1. **Завантажує датасет Iris** - стандартний датасет для класифікації
+2. **Проводить 6 експериментів** з різними параметрами:
+   - learning_rate: 0.001, 0.01, 0.05, 0.1
+   - epochs: 50, 100, 200
 3. **Для кожного експерименту**:
-   - Логує параметри та метрики в MLflow
+   - Логує параметри в MLflow
+   - Тренує модель LogisticRegression
+   - Обчислює метрики (accuracy, loss)
+   - Логує метрики в MLflow
    - Зберігає модель як артефакт
-   - Відправляє accuracy та loss в PushGateway з мітками run_id
+   - Відправляє метрики в PushGateway
+4. **Знаходить найкращу модель** за accuracy
+5. **Зберігає найкращу модель** в директорію `best_model/`
 
-4. **Після завершення**:
-   - Знаходить запуск з найкращою accuracy
-   - Копіює модель в локальну директорію `best_model/`
+### 3. Очікувані результати
+
+Після успішного запуску ви побачите:
+
+```
+🔄 Експеримент 1/6: learning_rate=0.01, epochs=50
+📈 Accuracy: 0.9667, Loss: 0.1234
+✅ Метрики відправлено в PushGateway для run_id: abc123...
+
+...
+
+🏆 Найкращий результат:
+   Run ID: def456...
+   Learning Rate: 0.01
+   Epochs: 100
+   Accuracy: 0.9667
+   Loss: 0.0987
+
+✅ Найкраща модель збережена в best_model/
+```
 
 ## 📊 Перегляд результатів
 
-### MLflow UI
+### 1. MLflow UI
 
-1. Відкрийте http://localhost:5000
-2. Перейдіть до експерименту "iris_classification_experiments"
-3. Порівняйте метрики різних запусків
-4. Перегляньте артефакти моделей
+Відкрийте браузер і перейдіть на:
+```
+http://localhost:5000
+```
 
-### Grafana Explore
+У MLflow UI ви зможете:
 
-1. Відкрийте Grafana: http://localhost:3000
-2. Перейдіть до **Explore** → **Prometheus**
-3. Запитуйте метрики:
-   ```
-   mlflow_accuracy
-   mlflow_loss
-   ```
+- Переглянути всі експерименти
+- Порівняти метрики між різними runs
+- Завантажити моделі
+- Переглянути параметри кожного експерименту
 
-#### Приклади запитів Prometheus
+### 2. Grafana метрики
+
+У Grafana перейдіть до **Explore** → **Prometheus** і виконайте запити:
 
 ```promql
-# Середня точність всіх експериментів
-avg(mlflow_accuracy)
-
-# Найкраща точність
-max(mlflow_accuracy)
-
-# Точність за параметрами
-mlflow_accuracy{learning_rate="0.1"}
-
-# Графік точності в часі
+# Метрика accuracy
 mlflow_accuracy
+
+# Метрика loss
+mlflow_loss
+
+# Метрики з мітками
+mlflow_accuracy{experiment="Iris Classification Experiments"}
 ```
 
-### PushGateway UI
+### 3. PushGateway UI
 
-1. Відкрийте http://localhost:9091
-2. Перегляньте відправлені метрики
-3. Перевірте мітки (labels) для кожного експерименту
-
-## 🔧 Налаштування та конфігурація
-
-### Змінні середовища
-
-```bash
-# MLflow
-export MLFLOW_TRACKING_URI="http://localhost:5000"
-
-# PushGateway
-export PUSHGATEWAY_URL="http://localhost:9091"
-
-# MinIO (для артефактів)
-export AWS_ACCESS_KEY_ID="minioadmin"
-export AWS_SECRET_ACCESS_KEY="minioadmin123"
-export MLFLOW_S3_ENDPOINT_URL="http://localhost:9000"
+Для перевірки метрик безпосередньо в PushGateway:
+```
+http://localhost:9091
 ```
 
-### Налаштування MLflow
+## 🔍 Перевірка роботи системи
 
-MLflow налаштований для роботи з:
-- **Backend Store**: PostgreSQL (зберігає метадані експериментів)
-- **Artifact Store**: MinIO S3 (зберігає моделі та артефакти)
-
-### Налаштування PushGateway
-
-PushGateway налаштований для:
-- Зберігання метрик в пам'яті
-- Retention time: 24 години
-- Job name: `mlflow_experiments`
-
-## 🐛 Troubleshooting
-
-### Проблема: MLflow не доступний
+### 1. Перевірка MLflow
 
 ```bash
-# Перевірка статусу подів
-kubectl get pods -n application
+# Перевірте логи MLflow
+kubectl logs -n application deployment/mlflow
 
-# Перевірка логів
-kubectl logs -l app=mlflow -n application
-
-# Перевірка сервісів
-kubectl get svc -n application
-```
-
-### Проблема: PushGateway не відповідає
-
-```bash
-# Перевірка статусу подів
-kubectl get pods -n monitoring
-
-# Перевірка логів
-kubectl logs -l app=pushgateway -n monitoring
-
-# Перевірка сервісів
-kubectl get svc -n monitoring
-```
-
-### Проблема: Скрипт не може підключитися
-
-```bash
-# Перевірка доступності сервісів
+# Перевірте доступність
 curl http://localhost:5000/health
-curl http://localhost:9091/metrics
-
-# Перевірка змінних середовища
-echo $MLFLOW_TRACKING_URI
-echo $PUSHGATEWAY_URL
 ```
 
-### Проблема: ArgoCD не синхронізується
+### 2. Перевірка PostgreSQL
 
 ```bash
-# Перевірка статусу додатків
-kubectl get applications -n infra-tools
+# Підключення до бази
+psql "postgresql://mlflow:mlflowpass@localhost:5432/mlflow"
 
-# Синхронізація вручну
-kubectl patch application mlflow -n infra-tools --type merge -p '{"operation":{"sync":{}}}'
+# Перевірка таблиць
+\dt
+
+# Перевірка експериментів
+SELECT * FROM experiments;
 ```
 
-## 📈 Моніторинг та метрики
+### 3. Перевірка MinIO
 
-### Метрики в Prometheus
+```bash
+# Перевірка bucket
+curl http://localhost:9000/mlflow-artifacts/
+```
 
-- `mlflow_accuracy` - точність моделі
-- `mlflow_loss` - втрати моделі
+### 4. Перевірка PushGateway
 
-### Мітки (Labels)
+```bash
+# Перевірка метрик
+curl http://localhost:9091/metrics
+```
 
-- `run_id` - унікальний ідентифікатор запуску
-- `learning_rate` - швидкість навчання
-- `epochs` - кількість епох
-- `n_estimators` - кількість оцінювачів
-- `max_depth` - максимальна глибина
+## 🛠️ Усунення неполадок
 
-### Grafana Dashboard
+### Проблема: MLflow не підключається до PostgreSQL
 
-Створіть dashboard з графіками:
-1. **Accuracy over time** - динаміка точності
-2. **Loss comparison** - порівняння втрат
-3. **Parameter impact** - вплив параметрів на результати
+**Рішення:**
+1. Перевірте, що PostgreSQL запущений: `kubectl get pods -n application`
+2. Перевірте логи PostgreSQL: `kubectl logs -n application deployment/mlflow-postgres-postgresql`
+3. Перевірте з'єднання: `kubectl port-forward svc/mlflow-postgres-postgresql 5432:5432 -n application`
 
-## 🔄 GitOps процес
+### Проблема: Моделі не зберігаються в MinIO
 
-ArgoCD автоматично синхронізується з Git репозиторієм:
+**Рішення:**
+1. Перевірте, що MinIO запущений: `kubectl get pods -n application`
+2. Перевірте bucket: `kubectl port-forward svc/minio 9000:9000 -n application`
+3. Перевірте змінні середовища в MLflow: `kubectl describe deployment mlflow -n application`
 
-1. Змініть конфігурацію в `argocd/applications/`
-2. Закомітьте зміни: `git commit -am "Update configuration"`
-3. Відправте в репозиторій: `git push origin main`
-4. ArgoCD автоматично оновить ресурси в кластері
+### Проблема: Метрики не відправляються в PushGateway
+
+**Рішення:**
+1. Перевірте, що PushGateway запущений: `kubectl get pods -n monitoring`
+2. Перевірте port-forward: `kubectl port-forward svc/pushgateway 9091:9091 -n monitoring`
+3. Перевірте доступність: `curl http://localhost:9091/metrics`
+
+## 📈 Розширення функціональності
+
+### Додавання нових метрик
+
+Для додавання нових метрик відредагуйте `train_and_push.py`:
+
+```python
+# Додайте нову метрику
+f1_score = f1_score(y_test, y_pred, average='weighted')
+mlflow.log_metric("f1_score", f1_score)
+
+# Відправте в PushGateway
+metrics_data += f'mlflow_f1_score{{run_id="{run.info.run_id}"}} {f1_score}\n'
+```
+
+### Додавання нових параметрів
+
+```python
+# Додайте новий параметр
+mlflow.log_param("test_size", 0.2)
+mlflow.log_param("random_state", 42)
+```
+
+### Використання інших моделей
+
+```python
+from sklearn.ensemble import RandomForestClassifier
+
+# Замініть LogisticRegression на RandomForest
+model = RandomForestClassifier(
+    n_estimators=100,
+    random_state=42
+)
+```
 
 ## 📚 Корисні посилання
 
 - [MLflow Documentation](https://mlflow.org/docs/latest/index.html)
-- [Prometheus PushGateway](https://github.com/prometheus/pushgateway)
+- [Prometheus PushGateway](https://prometheus.io/docs/instrumenting/pushing/)
 - [ArgoCD Documentation](https://argo-cd.readthedocs.io/)
-- [Grafana Documentation](https://grafana.com/docs/)
-- [Kubernetes Documentation](https://kubernetes.io/docs/)
+- [Kubernetes Port Forwarding](https://kubernetes.io/docs/tasks/access-application-cluster/port-forward-access-application-cluster/)
 
-## 🤝 Внесок у проєкт
+## 🎯 Наступні кроки
 
-1. Fork репозиторію
-2. Створіть feature branch: `git checkout -b feature/new-feature`
-3. Закомітьте зміни: `git commit -am 'Add new feature'`
-4. Відправте в branch: `git push origin feature/new-feature`
-5. Створіть Pull Request
-
-## 📄 Ліцензія
-
-Цей проєкт розповсюджується під ліцензією MIT. Дивіться файл `LICENSE` для деталей.
-
-## 👥 Автори
-
-- **Oleksandr Starovit** - MLOps Engineer
-- **GoIT** - Educational Platform
-
----
-
-**Примітка**: Цей проєкт створений в навчальних цілях для демонстрації MLOps практик з використанням MLflow, Prometheus та Grafana.
+1. **Додайте автоматичне тестування** моделей
+2. **Налаштуйте CI/CD pipeline** для автоматичного деплою
+3. **Додайте моніторинг** продуктивності моделей
+4. **Реалізуйте A/B тестування** різних версій моделей
+5. **Додайте алерти** в Grafana для критичних метрик
