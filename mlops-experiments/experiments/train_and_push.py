@@ -126,7 +126,7 @@ print(f"   Accuracy: {best_result['accuracy']:.4f}")
 print(f"   Loss: {best_result['loss']:.4f}")
 
 # Створення директорії для найкращої моделі
-best_model_dir = "best_model"
+best_model_dir = "../best_model"
 if os.path.exists(best_model_dir):
     shutil.rmtree(best_model_dir)
 os.makedirs(best_model_dir)
