@@ -1,0 +1,67 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: postgres
+  namespace: infra-tools
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://charts.bitnami.com/bitnami
+    chart: postgresql
+    targetRevision: "12.12.0"
+    helm:
+      values: |
+        # PostgreSQL конфігурація для MLflow
+        auth:
+          postgresPassword: "mlflow123"
+          database: "mlflow"
+        
+        # Ресурси
+        primary:
+          resources:
+            requests:
+              cpu: 200m
+              memory: 512Mi
+            limits:
+              cpu: 500m
+              memory: 1Gi
+        
+        # Персистентне сховище
+        primary:
+          persistence:
+            enabled: true
+            size: 8Gi
+            storageClass: gp2
+        
+        # Налаштування сервісу
+        service:
+          type: ClusterIP
+          port: 5432
+        
+        # Налаштування здоров'я
+        primary:
+          livenessProbe:
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          
+          readinessProbe:
+            initialDelaySeconds: 5
+            periodSeconds: 5
+        
+        # Ініціалізація бази даних
+        initdb:
+          scripts:
+            init-mlflow.sql: |
+              CREATE DATABASE mlflow;
+              GRANT ALL PRIVILEGES ON DATABASE mlflow TO postgres;
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: application
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

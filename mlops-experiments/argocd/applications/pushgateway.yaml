@@ -1,0 +1,87 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: pushgateway
+  namespace: infra-tools
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://prometheus-community.github.io/helm-charts
+    chart: prometheus-pushgateway
+    targetRevision: "2.0.0"
+    helm:
+      values: |
+        # Prometheus PushGateway конфігурація
+        replicaCount: 1
+        
+        image:
+          repository: prom/pushgateway
+          tag: "v1.6.2"
+        
+        # Ресурси
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            cpu: 200m
+            memory: 512Mi
+        
+        # Налаштування сервісу
+        service:
+          type: ClusterIP
+          port: 9091
+        
+        # Налаштування здоров'я
+        livenessProbe:
+          httpGet:
+            path: /metrics
+            port: 9091
+          initialDelaySeconds: 10
+          periodSeconds: 10
+        
+        readinessProbe:
+          httpGet:
+            path: /metrics
+            port: 9091
+          initialDelaySeconds: 5
+          periodSeconds: 5
+        
+        # Персистентне сховище (опціонально)
+        persistence:
+          enabled: false
+        
+        # Налаштування PushGateway
+        pushgateway:
+          # Зберігати метрики в пам'яті
+          retentionTime: "24h"
+          
+          # Налаштування логування
+          logLevel: info
+          
+          # Налаштування веб-інтерфейсу
+          web:
+            listenAddress: "0.0.0.0:9091"
+            externalURL: ""
+            routePrefix: ""
+        
+        # Labels для сервісу
+        serviceLabels:
+          app: pushgateway
+          component: monitoring
+        
+        # Pod labels
+        podLabels:
+          app: pushgateway
+          component: monitoring
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

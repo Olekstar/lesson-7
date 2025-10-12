@@ -1,0 +1,69 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: minio
+  namespace: infra-tools
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://charts.min.io/
+    chart: minio
+    targetRevision: "5.0.0"
+    helm:
+      values: |
+        # MinIO конфігурація для MLflow артефактів
+        mode: standalone
+        
+        # Ресурси
+        resources:
+          requests:
+            cpu: 200m
+            memory: 512Mi
+          limits:
+            cpu: 500m
+            memory: 1Gi
+        
+        # Налаштування сервісу
+        service:
+          type: ClusterIP
+          port: 9000
+        
+        # Налаштування API
+        apiService:
+          type: ClusterIP
+          port: 9001
+        
+        # Персистентне сховище
+        persistence:
+          enabled: true
+          size: 10Gi
+          storageClass: gp2
+        
+        # Бакети
+        buckets:
+          - name: mlflow-artifacts
+            policy: none
+        
+        # Доступні ключі
+        accessKey: minioadmin
+        secretKey: minioadmin123
+        
+        # Налаштування здоров'я
+        livenessProbe:
+          initialDelaySeconds: 30
+          periodSeconds: 20
+        
+        readinessProbe:
+          initialDelaySeconds: 5
+          periodSeconds: 10
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: application
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
