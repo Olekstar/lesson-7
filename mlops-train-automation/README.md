@@ -24,17 +24,14 @@ mlops-train-automation/
 ├── terraform/
 │   ├── main.tf                 # Основна Terraform конфігурація
 │   ├── variables.tf            # Змінні та outputs
+│   ├── terraform.tfstate       # Стан інфраструктури
+│   ├── .terraform.lock.hcl     # Lock файл версій
 │   └── lambda/
 │       ├── validate.py         # Lambda функція для валідації
 │       ├── log_metrics.py      # Lambda функція для логування метрик
-│       ├── validate.zip         # Архів для validate функції
+│       ├── validate.zip        # Архів для validate функції
 │       └── log_metrics.zip     # Архів для log_metrics функції
 ├── .gitlab-ci.yml              # GitLab CI конфігурація з OIDC
-├── OIDC_SETUP.md               # Детальні інструкції OIDC налаштування
-├── DEPLOYMENT_INSTRUCTIONS.md  # Інструкції розгортання
-├── TEST_REPORT.md              # Звіт про тестування
-├── test-pipeline.sh            # Скрипт тестування пайплайну
-├── example-input.json          # Приклад вхідних даних
 └── README.md                   # Цей файл
 ```
 
@@ -420,6 +417,52 @@ api_key = secret['SecretString']
 4. **Реалізуйте A/B тестування** різних версій моделей
 5. **Додайте автоматичне тестування** моделей перед деплоєм
 6. **Налаштуйте моніторинг** продуктивності моделей в продакшені
+
+## 🔍 Перевірка Step Function через AWS Console
+
+### Доступ до AWS Console
+
+1. **Відкрийте AWS Console**: https://console.aws.amazon.com/
+2. **Перейдіть до Step Functions**: https://console.aws.amazon.com/states/
+3. **Знайдіть State Machine**: `mlops-training-pipeline`
+4. **Перегляньте виконання**: Натисніть на State Machine → Executions
+
+### Перевірка виконань
+
+- **Статус**: SUCCEEDED, FAILED, RUNNING
+- **Деталі**: Натисніть на конкретне виконання
+- **Логи**: Перегляньте логи Lambda функцій
+- **Метрики**: CloudWatch метрики та логи
+
+## 📊 Приклад JSON через GitLab CI
+
+### GitLab CI автоматично передає:
+
+```json
+{
+  "source": "gitlab-ci",
+  "commit": "abc123def456",
+  "branch": "main",
+  "pipeline_id": "12345678",
+  "job_id": "87654321",
+  "triggered_by": "gitlab-ci",
+  "timestamp": "2024-10-14T17:30:00Z"
+}
+```
+
+### Ручний запуск:
+
+```json
+{
+  "source": "manual",
+  "commit": "manual-test",
+  "branch": "main",
+  "pipeline_id": "manual",
+  "job_id": "manual",
+  "triggered_by": "manual",
+  "timestamp": "2024-10-14T17:30:00Z"
+}
+```
 
 ## 📞 Підтримка
 
