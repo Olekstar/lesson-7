@@ -1,0 +1,15 @@
+{
+  "source": "gitlab-ci",
+  "commit": "abc123def456",
+  "branch": "main",
+  "pipeline_id": "12345678",
+  "job_id": "87654321",
+  "triggered_by": "gitlab-ci",
+  "timestamp": "2024-01-15T10:30:00Z",
+  "additional_params": {
+    "model_type": "logistic_regression",
+    "dataset": "iris",
+    "test_size": 0.2,
+    "random_state": 42
+  }
+}
