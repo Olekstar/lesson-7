@@ -1,0 +1,168 @@
+# AIOps Quality Project - Prometheus Additional Scrape Configs
+
+additionalScrapeConfigs:
+  - job_name: 'aiops-quality-project'
+    static_configs:
+      - targets: ['aiops-quality-project:8000']
+    metrics_path: '/metrics'
+    scrape_interval: 30s
+    scrape_timeout: 10s
+    honor_labels: true
+    scheme: http
+    
+  - job_name: 'aiops-quality-retrain'
+    static_configs:
+      - targets: ['retrain-service:8001']
+    metrics_path: '/metrics'
+    scrape_interval: 60s
+    scrape_timeout: 10s
+    honor_labels: true
+    scheme: http
+    
+  - job_name: 'aiops-quality-pushgateway'
+    static_configs:
+      - targets: ['pushgateway:9091']
+    metrics_path: '/metrics'
+    scrape_interval: 30s
+    scrape_timeout: 10s
+    honor_labels: true
+    scheme: http
+
+# Recording rules for AIOps Quality Project
+recording_rules:
+  - name: aiops_quality_rules
+    rules:
+      - record: aiops_quality:request_rate_5m
+        expr: rate(inference_requests_total[5m])
+        
+      - record: aiops_quality:error_rate_5m
+        expr: rate(inference_requests_total{status="error"}[5m]) / rate(inference_requests_total[5m])
+        
+      - record: aiops_quality:avg_response_time_5m
+        expr: histogram_quantile(0.50, rate(inference_request_duration_seconds_bucket[5m]))
+        
+      - record: aiops_quality:p95_response_time_5m
+        expr: histogram_quantile(0.95, rate(inference_request_duration_seconds_bucket[5m]))
+        
+      - record: aiops_quality:p99_response_time_5m
+        expr: histogram_quantile(0.99, rate(inference_request_duration_seconds_bucket[5m]))
+        
+      - record: aiops_quality:avg_prediction_score_1h
+        expr: avg_over_time(prediction_score[1h])
+        
+      - record: aiops_quality:prediction_score_std_1h
+        expr: stddev_over_time(prediction_score[1h])
+
+# Alerting rules for AIOps Quality Project
+alerting_rules:
+  - name: aiops_quality_alerts
+    rules:
+      - alert: AIOpsQualityServiceDown
+        expr: up{job="aiops-quality-project"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          service: aiops-quality
+        annotations:
+          summary: "AIOps Quality Service is down"
+          description: "AIOps Quality Service has been down for more than 1 minute."
+          runbook_url: "https://docs.example.com/runbooks/aiops-quality-service-down"
+          
+      - alert: AIOpsQualityHighLatency
+        expr: aiops_quality:p95_response_time_5m > 1
+        for: 2m
+        labels:
+          severity: warning
+          service: aiops-quality
+        annotations:
+          summary: "AIOps Quality Service high latency"
+          description: "95th percentile latency is above 1 second for more than 2 minutes."
+          runbook_url: "https://docs.example.com/runbooks/aiops-quality-high-latency"
+          
+      - alert: AIOpsQualityHighErrorRate
+        expr: aiops_quality:error_rate_5m > 0.05
+        for: 2m
+        labels:
+          severity: warning
+          service: aiops-quality
+        annotations:
+          summary: "AIOps Quality Service high error rate"
+          description: "Error rate is above 5% for more than 2 minutes."
+          runbook_url: "https://docs.example.com/runbooks/aiops-quality-high-error-rate"
+          
+      - alert: AIOpsQualityLowPredictionScore
+        expr: aiops_quality:avg_prediction_score_1h < 20
+        for: 5m
+        labels:
+          severity: warning
+          service: aiops-quality
+        annotations:
+          summary: "AIOps Quality low prediction scores"
+          description: "Average prediction score is below 20 for more than 5 minutes."
+          runbook_url: "https://docs.example.com/runbooks/aiops-quality-low-prediction-score"
+          
+      - alert: AIOpsQualityHighPredictionVariance
+        expr: aiops_quality:prediction_score_std_1h > 30
+        for: 10m
+        labels:
+          severity: info
+          service: aiops-quality
+        annotations:
+          summary: "AIOps Quality high prediction variance"
+          description: "Prediction score variance is high, consider model retraining."
+          runbook_url: "https://docs.example.com/runbooks/aiops-quality-high-variance"
+          
+      - alert: AIOpsQualityRetrainServiceDown
+        expr: up{job="aiops-quality-retrain"} == 0
+        for: 2m
+        labels:
+          severity: warning
+          service: aiops-quality-retrain
+        annotations:
+          summary: "AIOps Quality Retrain Service is down"
+          description: "Retrain service has been down for more than 2 minutes."
+          runbook_url: "https://docs.example.com/runbooks/aiops-quality-retrain-down"
+          
+      - alert: AIOpsQualityHighCPUUsage
+        expr: rate(container_cpu_usage_seconds_total{pod=~"aiops-quality.*"}[5m]) * 100 > 80
+        for: 5m
+        labels:
+          severity: warning
+          service: aiops-quality
+        annotations:
+          summary: "AIOps Quality Service high CPU usage"
+          description: "CPU usage is above 80% for more than 5 minutes."
+          runbook_url: "https://docs.example.com/runbooks/aiops-quality-high-cpu"
+          
+      - alert: AIOpsQualityHighMemoryUsage
+        expr: container_memory_usage_bytes{pod=~"aiops-quality.*"} / container_spec_memory_limit_bytes{pod=~"aiops-quality.*"} * 100 > 85
+        for: 5m
+        labels:
+          severity: warning
+          service: aiops-quality
+        annotations:
+          summary: "AIOps Quality Service high memory usage"
+          description: "Memory usage is above 85% for more than 5 minutes."
+          runbook_url: "https://docs.example.com/runbooks/aiops-quality-high-memory"
+
+# Service discovery configuration
+service_discovery:
+  kubernetes_sd_configs:
+    - role: pod
+      namespaces:
+        names:
+          - aiops-quality
+      selectors:
+        - role: pod
+          label: app=aiops-quality-project
+          
+# Relabeling configuration
+relabel_configs:
+  - source_labels: [__meta_kubernetes_pod_name]
+    target_label: pod
+  - source_labels: [__meta_kubernetes_namespace]
+    target_label: namespace
+  - source_labels: [__meta_kubernetes_pod_label_app]
+    target_label: app
+  - source_labels: [__meta_kubernetes_pod_label_version]
+    target_label: version

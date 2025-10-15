@@ -1,0 +1,22 @@
+{{- if .Values.prometheusRules.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "aiops-quality-project.fullname" . }}
+  labels:
+    {{- include "aiops-quality-project.labels" . | nindent 4 }}
+spec:
+  groups:
+    - name: aiops-quality-alerts
+      rules:
+        {{- range .Values.prometheusRules.rules }}
+        - alert: {{ .alert }}
+          expr: {{ .expr | quote }}
+          for: {{ .for | default "1m" }}
+          labels:
+            {{- toYaml .labels | nindent 12 }}
+          annotations:
+            {{- toYaml .annotations | nindent 12 }}
+        {{- end }}
+{{- end }}
+

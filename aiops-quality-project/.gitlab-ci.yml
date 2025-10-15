@@ -1,0 +1,324 @@
+stages:
+  - build
+  - test
+  - security
+  - deploy-staging
+  - deploy-production
+  - retrain
+
+variables:
+  DOCKER_DRIVER: overlay2
+  DOCKER_TLS_CERTDIR: "/certs"
+  IMAGE_TAG: $CI_REGISTRY_IMAGE:$CI_COMMIT_SHA
+  LATEST_TAG: $CI_REGISTRY_IMAGE:latest
+
+# Build stage
+build-inference-image:
+  stage: build
+  image: docker:24.0.5
+  services:
+    - docker:24.0.5-dind
+  before_script:
+    - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+  script:
+    - echo "🏗️ Building inference service image..."
+    - docker build -t $IMAGE_TAG -f Dockerfile.inference .
+    - docker tag $IMAGE_TAG $LATEST_TAG
+    - docker push $IMAGE_TAG
+    - docker push $LATEST_TAG
+    - echo "✅ Inference image built and pushed"
+  only:
+    - main
+    - develop
+    - merge_requests
+
+build-retrain-image:
+  stage: build
+  image: docker:24.0.5
+  services:
+    - docker:24.0.5-dind
+  before_script:
+    - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+  script:
+    - echo "🏗️ Building retrain service image..."
+    - docker build -t $CI_REGISTRY_IMAGE/retrain:$CI_COMMIT_SHA -f Dockerfile.retrain .
+    - docker tag $CI_REGISTRY_IMAGE/retrain:$CI_COMMIT_SHA $CI_REGISTRY_IMAGE/retrain:latest
+    - docker push $CI_REGISTRY_IMAGE/retrain:$CI_COMMIT_SHA
+    - docker push $CI_REGISTRY_IMAGE/retrain:latest
+    - echo "✅ Retrain image built and pushed"
+  only:
+    - main
+    - develop
+    - merge_requests
+
+# Test stage
+test-unit:
+  stage: test
+  image: python:3.11-slim
+  before_script:
+    - pip install -r requirements.txt
+    - pip install pytest pytest-cov
+  script:
+    - echo "🧪 Running unit tests..."
+    - pytest app/tests/ -v --cov=app --cov-report=xml --cov-report=html
+    - echo "✅ Unit tests completed"
+  coverage: '/TOTAL.*\s+(\d+%)$/'
+  artifacts:
+    reports:
+      coverage_report:
+        coverage_format: cobertura
+        path: coverage.xml
+    paths:
+      - htmlcov/
+    expire_in: 1 week
+  only:
+    - main
+    - develop
+    - merge_requests
+
+test-integration:
+  stage: test
+  image: python:3.11-slim
+  services:
+    - name: postgres:13
+      alias: postgres
+  variables:
+    POSTGRES_DB: test_db
+    POSTGRES_USER: test_user
+    POSTGRES_PASSWORD: test_pass
+  before_script:
+    - pip install -r requirements.txt
+    - pip install pytest pytest-asyncio httpx
+  script:
+    - echo "🔗 Running integration tests..."
+    - pytest tests/integration/ -v
+    - echo "✅ Integration tests completed"
+  only:
+    - main
+    - develop
+    - merge_requests
+
+# Security stage
+security-scan:
+  stage: security
+  image: python:3.11-slim
+  before_script:
+    - pip install safety bandit
+  script:
+    - echo "🔒 Running security scans..."
+    - safety check --json --output safety-report.json || true
+    - bandit -r app/ -f json -o bandit-report.json || true
+    - echo "✅ Security scans completed"
+  artifacts:
+    reports:
+      sast: bandit-report.json
+    paths:
+      - safety-report.json
+      - bandit-report.json
+    expire_in: 1 week
+  allow_failure: true
+  only:
+    - main
+    - develop
+    - merge_requests
+
+# Deploy to staging
+deploy-staging:
+  stage: deploy-staging
+  image: alpine:latest
+  before_script:
+    - apk add --no-cache curl
+  script:
+    - echo "🚀 Deploying to staging..."
+    - |
+      curl -X POST \
+        -H "Content-Type: application/json" \
+        -H "Authorization: Bearer $ARGOCD_TOKEN" \
+        -d '{
+          "application": "aiops-quality-project-staging",
+          "syncPolicy": {
+            "automated": {
+              "prune": true,
+              "selfHeal": true
+            }
+          }
+        }' \
+        "$ARGOCD_URL/api/v1/applications/aiops-quality-project-staging/sync"
+    - echo "✅ Staging deployment triggered"
+  environment:
+    name: staging
+    url: https://aiops-quality-staging.example.com
+  only:
+    - develop
+  when: manual
+
+# Deploy to production
+deploy-production:
+  stage: deploy-production
+  image: alpine:latest
+  before_script:
+    - apk add --no-cache curl
+  script:
+    - echo "🚀 Deploying to production..."
+    - |
+      curl -X POST \
+        -H "Content-Type: application/json" \
+        -H "Authorization: Bearer $ARGOCD_TOKEN" \
+        -d '{
+          "application": "aiops-quality-project",
+          "syncPolicy": {
+            "automated": {
+              "prune": true,
+              "selfHeal": true
+            }
+          }
+        }' \
+        "$ARGOCD_URL/api/v1/applications/aiops-quality-project/sync"
+    - echo "✅ Production deployment triggered"
+  environment:
+    name: production
+    url: https://aiops-quality.example.com
+  only:
+    - main
+  when: manual
+
+# Retrain model
+retrain-model:
+  stage: retrain
+  image: docker:24.0.5
+  services:
+    - docker:24.0.5-dind
+  variables:
+    HELM_CHART_PATH: helm
+    MODEL_PATH: model/best_model.pkl
+    DATA_PATH: data/training_data.csv
+  before_script:
+    - apk add --no-cache python3 py3-pip git bash yq jq curl
+    - python3 -m venv .venv
+    - . .venv/bin/activate
+    - pip install --upgrade pip
+    - pip install -r requirements.txt
+    - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+  script:
+    - echo "🔄 Training model (mock or real)..."
+    - |
+      set -euo pipefail
+      . .venv/bin/activate
+      MODEL_DIR=$(dirname "$MODEL_PATH")
+      mkdir -p "$MODEL_DIR" $(dirname "$DATA_PATH")
+      # Запуск тренування (генерує модель і metadata)
+      MODEL_PATH="$MODEL_PATH" DATA_PATH="$DATA_PATH" python model/train.py train
+      # Витягуємо версію моделі з metadata
+      META_FILE=${MODEL_PATH%.pkl}_metadata.json
+      echo "Metadata file: $META_FILE"
+      export MODEL_VERSION=$(jq -r '.version' "$META_FILE")
+      echo "📦 MODEL_VERSION=$MODEL_VERSION"
+      # Перекладаємо модель у контекст збірки (якщо Dockerfile копіює репозиторій, цього досить)
+      git status --porcelain
+      echo "🏗️ Building new inference image with model..."
+      docker build -t $CI_REGISTRY_IMAGE:$MODEL_VERSION -t $CI_REGISTRY_IMAGE:latest -f Dockerfile.inference .
+      docker push $CI_REGISTRY_IMAGE:$MODEL_VERSION
+      docker push $CI_REGISTRY_IMAGE:latest
+      echo "✅ Image pushed: $CI_REGISTRY_IMAGE:$MODEL_VERSION"
+      echo "🧾 Bumping Helm chart version and image tag..."
+      # Оновлюємо image.tag у values.yaml
+      yq -i '.image.tag = str(env(MODEL_VERSION))' $HELM_CHART_PATH/values.yaml
+      # Оновлюємо appVersion у Chart.yaml
+      yq -i '.appVersion = str(env(MODEL_VERSION))' $HELM_CHART_PATH/Chart.yaml || sed -i "" -E "s#(^appVersion:).*$#\\1 \"$MODEL_VERSION\"#" $HELM_CHART_PATH/Chart.yaml
+      # Коміт змін у окрему гілку (для GitOps)
+      BRANCH_NAME="retrain/update-$MODEL_VERSION"
+      git config user.email "ci-bot@example.com"
+      git config user.name "CI Bot"
+      git checkout -b "$BRANCH_NAME" || git checkout "$BRANCH_NAME"
+      git add $HELM_CHART_PATH/values.yaml $HELM_CHART_PATH/Chart.yaml "$MODEL_PATH" "${MODEL_PATH%.pkl}_metadata.json" || true
+      git commit -m "chore(retrain): bump to $MODEL_VERSION and update image tag" || echo "No changes to commit"
+      git push -o merge_request.create -o merge_request.remove_source_branch -o merge_request.title="Retrain: $MODEL_VERSION" https://oauth2:$CI_JOB_TOKEN@$CI_SERVER_HOST/$CI_PROJECT_PATH.git "$BRANCH_NAME"
+      echo "✅ Helm bump and MR created"
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "web"'
+      when: manual
+    - if: '$CI_PIPELINE_SOURCE == "pipeline" && $RETRAIN_WEBHOOK == "true"'
+      when: on_success
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      when: manual
+    - when: never
+
+# Performance tests
+performance-test:
+  stage: test
+  image: python:3.11-slim
+  before_script:
+    - pip install locust
+  script:
+    - echo "⚡ Running performance tests..."
+    - locust -f tests/performance/locustfile.py --host=https://aiops-quality-staging.example.com --headless -u 10 -r 2 -t 60s --html performance-report.html
+    - echo "✅ Performance tests completed"
+  artifacts:
+    paths:
+      - performance-report.html
+    expire_in: 1 week
+  only:
+    - develop
+  when: manual
+
+# Model validation
+model-validation:
+  stage: test
+  image: python:3.11-slim
+  before_script:
+    - pip install -r requirements.txt
+    - pip install pytest
+  script:
+    - echo "🔍 Validating model..."
+    - python model/validate_model.py
+    - pytest tests/model/ -v
+    - echo "✅ Model validation completed"
+  only:
+    - main
+    - develop
+    - merge_requests
+
+# Cleanup old images
+cleanup-images:
+  stage: deploy-production
+  image: alpine:latest
+  before_script:
+    - apk add --no-cache curl jq
+  script:
+    - echo "🧹 Cleaning up old images..."
+    - |
+      # Keep only last 10 images
+      curl -H "Authorization: Bearer $CI_JOB_TOKEN" \
+        "$CI_API_V4_URL/projects/$CI_PROJECT_ID/registry/repositories" | \
+        jq -r '.[] | select(.name | contains("aiops-quality-project")) | .id' | \
+        head -n -10 | \
+        xargs -I {} curl -X DELETE \
+        -H "Authorization: Bearer $CI_JOB_TOKEN" \
+        "$CI_API_V4_URL/projects/$CI_PROJECT_ID/registry/repositories/{}"
+    - echo "✅ Image cleanup completed"
+  only:
+    - main
+  when: manual
+
+# Notification on failure
+notify-failure:
+  stage: deploy-production
+  image: alpine:latest
+  before_script:
+    - apk add --no-cache curl
+  script:
+    - echo "📢 Sending failure notification..."
+    - |
+      curl -X POST \
+        -H "Content-Type: application/json" \
+        -d '{
+          "text": "❌ AIOps Quality Project deployment failed",
+          "channel": "#aiops-alerts",
+          "username": "GitLab CI"
+        }' \
+        "$SLACK_WEBHOOK_URL"
+    - echo "✅ Notification sent"
+  when: on_failure
+  only:
+    - main
+    - develop

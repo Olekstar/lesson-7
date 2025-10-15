@@ -1,0 +1,17 @@
+apiVersion: v2
+name: aiops-quality-project
+description: AIOps Quality Project - Code Quality Prediction Service
+type: application
+version: 1.0.0
+appVersion: "1.0.0"
+keywords:
+  - aiops
+  - code-quality
+  - machine-learning
+  - fastapi
+  - prometheus
+maintainers:
+  - name: AIOps Team
+    email: aiops@example.com
+sources:
+  - https://github.com/example/aiops-quality-project

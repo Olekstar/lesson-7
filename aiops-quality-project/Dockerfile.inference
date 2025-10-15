@@ -1,0 +1,39 @@
+# AIOps Quality Project - Inference Service Dockerfile
+
+FROM python:3.11-slim
+
+# Встановлення системних залежностей
+RUN apt-get update && apt-get install -y \
+    gcc \
+    g++ \
+    && rm -rf /var/lib/apt/lists/*
+
+# Створення робочої директорії
+WORKDIR /app
+
+# Копіювання файлів залежностей
+COPY requirements.txt .
+
+# Встановлення Python залежностей
+RUN pip install --no-cache-dir -r requirements.txt
+
+# Копіювання коду додатку
+COPY app/ ./app/
+
+# Створення директорії для моделі
+RUN mkdir -p /app/model
+
+# Створення користувача для безпеки
+RUN useradd --create-home --shell /bin/bash app && \
+    chown -R app:app /app
+USER app
+
+# Відкриття порту
+EXPOSE 8000
+
+# Health check
+HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
+    CMD curl -f http://localhost:8000/health || exit 1
+
+# Команда запуску
+CMD ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
